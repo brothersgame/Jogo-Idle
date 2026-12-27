@@ -16,6 +16,11 @@ export class AssetLoader {
   private missing = new Set<string>();
 
   async loadModel(modelId: string): Promise<THREE.Group | null> {
+    // Space: ainda sem ficheiros .glb empacotados — usa o rig de fallback
+    // (o mesmo comportamento do original sem modelos em public/assets/models/).
+    // Quando os modelos forem empacotados, pôr MODELS_PACKAGED = true.
+    const MODELS_PACKAGED = false as boolean;
+    if (!MODELS_PACKAGED) return null;
     if (this.cache.has(modelId)) return cloneSkinned(this.cache.get(modelId)!) as THREE.Group;
     if (this.missing.has(modelId)) return null;
     const url = `/assets/models/${modelId}.glb`;

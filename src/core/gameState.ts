@@ -1,5 +1,5 @@
 import { CLASSES, ITEM_POOL, MONSTERS, RARITY_MULT, ZONES } from './catalog';
-import { ClassId, EquipSlot, InventoryItem, Rarity, ResourceNode, VfxEvent, WorldEntity } from './types';
+import type { ClassId, EquipSlot, InventoryItem, Rarity, ResourceNode, VfxEvent, WorldEntity } from './types';
 
 export interface PlayerSave {
   name: string; classId: ClassId; level: number; exp: number; gold: number;
@@ -19,7 +19,7 @@ export function createInitialSave(name = 'Aventureiro', classId: ClassId = 'warr
     name, classId, level: 1, exp: 0, gold: 120, statPoints: 0,
     bonusStats: { str: 0, agi: 0, int: 0, vit: 0 },
     equipped: {},
-    inventory: [{ ...ITEM_POOL[0], uid: 'starter_weapon', upgradeLevel: 0 }],
+    inventory: ITEM_POOL[0] ? [{ ...ITEM_POOL[0], uid: 'starter_weapon', upgradeLevel: 0 }] : [],
     professions: { mining: 1, herbalism: 1, smithing: 1 },
     materials: { ironOre: 2, arcaneHerb: 2 },
     kills: 0, zoneId: 'forest', lastSavedAt: Date.now(),
@@ -27,7 +27,7 @@ export function createInitialSave(name = 'Aventureiro', classId: ClassId = 'warr
 }
 
 const EQUIP_SLOTS: EquipSlot[] = [
-  'weapon', 'offhand', 'helmet', 'armor', 'gloves', 'boots', 'ring', 'amulet',
+  'weapon', 'offhand', 'helmet', 'armor', 'gloves', 'legs', 'boots', 'ring', 'amulet',
 ];
 const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 
@@ -56,9 +56,19 @@ function sanitizeItem(value: unknown): InventoryItem | null {
     uid: value.uid,
     upgradeLevel: toNonNegativeInt(value.upgradeLevel, 0),
   };
-  for (const key of ['atk', 'def', 'hp', 'crit'] as const) {
+  for (const key of ['atk', 'def', 'hp', 'crit', 'range'] as const) {
     const stat = value[key];
     if (typeof stat === 'number' && Number.isFinite(stat)) item[key] = stat;
+  }
+  if (value.kind === 'weapon' || value.kind === 'armor' || value.kind === 'vfx') item.kind = value.kind;
+  if (Array.isArray(value.classes)) {
+    const classes = value.classes.filter(
+      (c): c is ClassId => typeof c === 'string' && c in CLASSES,
+    );
+    if (classes.length > 0) item.classes = classes;
+  }
+  if (typeof value.stack === 'number' && Number.isFinite(value.stack) && value.stack > 1) {
+    item.stack = Math.floor(value.stack);
   }
   return item;
 }
@@ -136,6 +146,7 @@ export function loadSave(): PlayerSave {
   }
 }
 
+
 export function persistSave(save: PlayerSave) {
   save.lastSavedAt = Date.now();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* armazenamento indisponível */ }
@@ -153,6 +164,7 @@ export function computeCombatStats(save: PlayerSave) {
   let def = cls.baseStats.def + (save.level - 1) * 2 + save.bonusStats.vit * 1.5;
   let critChance = cls.baseStats.critChance + save.bonusStats.agi * 0.006;
 
+  let rangeBonus = 0;
   for (const item of Object.values(save.equipped)) {
     if (!item) continue;
     const mult = RARITY_MULT[item.rarity] * (1 + item.upgradeLevel * 0.12);
@@ -160,6 +172,7 @@ export function computeCombatStats(save: PlayerSave) {
     if (item.def) def += Math.round(item.def * mult);
     if (item.hp) maxHp += Math.round(item.hp * mult);
     if (item.crit) critChance += item.crit;
+    if (item.range) rangeBonus += item.range;
   }
   return {
     maxHp: Math.round(maxHp), maxMp: Math.round(maxMp),
@@ -167,7 +180,7 @@ export function computeCombatStats(save: PlayerSave) {
     spd: cls.baseStats.spd + save.bonusStats.agi * 0.05,
     critChance: Math.min(0.75, critChance),
     critDamage: cls.baseStats.critDamage,
-    attackRange: cls.attackRange,
+    attackRange: Math.round((cls.attackRange + rangeBonus) * 10) / 10,
   };
 }
 
@@ -178,7 +191,7 @@ export function spawnZoneEntities(zoneId: string): WorldEntity[] {
     const count = tpl.isBoss ? 1 : 4;
     for (let i = 0; i < count; i++) {
       const angle = ((idx * 4 + i) / 9) * Math.PI * 2;
-      const dist = tpl.isBoss ? 16 : 6 + i * 3.2;
+      const dist = tpl.isBoss ? 34 : 11 + i * 7;
       const x = Math.cos(angle) * dist;
       const z = Math.sin(angle) * dist;
       result.push({
@@ -197,7 +210,7 @@ export function spawnZoneResources(): ResourceNode[] {
   const nodes: ResourceNode[] = [];
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2 + 0.4;
-    const dist = 9 + (i % 3) * 4;
+    const dist = 13 + (i % 3) * 9;
     const isOre = i % 2 === 0;
     nodes.push({
       uid: `res_${i}`, type: isOre ? 'ore' : 'herb',
@@ -214,6 +227,7 @@ export function rollDrop(level: number, isBoss: boolean): InventoryItem | null {
   if (Math.random() > chance) return null;
   const eligible = ITEM_POOL.filter((i) => i.levelReq <= level + 2);
   const base = eligible[Math.floor(Math.random() * eligible.length)] || ITEM_POOL[0];
+  if (!base) return null;
   const rRoll = Math.random();
   let rarity: Rarity = 'common';
   if (isBoss) {
@@ -231,13 +245,18 @@ export function rollDrop(level: number, isBoss: boolean): InventoryItem | null {
 export function createVfx(
   type: VfxEvent['type'], x: number, z: number, color: string,
   radius = 2, targetX?: number, targetZ?: number,
+  opts: { ttl?: number; fxClass?: ClassId; fxRow?: number; fxMode?: VfxEvent['fxMode'] } = {},
 ): VfxEvent {
+  const ttl = opts.ttl ?? 0.42;
   return {
     id: `vfx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    type, x, z, targetX, targetZ, color, radius, ttl: 0.42, maxTtl: 0.42,
+    type, x, z, targetX, targetZ, color, radius, ttl, maxTtl: ttl,
+    fxClass: opts.fxClass, fxRow: opts.fxRow, fxMode: opts.fxMode,
   };
 }
 
 export function getZone(zoneId: string) {
-  return ZONES.find((z) => z.id === zoneId) || ZONES[0];
+  const zone = ZONES.find((z) => z.id === zoneId) || ZONES[0];
+  if (!zone) throw new Error('Catálogo de zonas vazio');
+  return zone;
 }

@@ -1,10 +1,56 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Backpack, Bot, Compass, Hammer, Heart, RotateCw, UserPlus, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { CLASSES, RARITY_COLORS, RARITY_LABELS, ZONES } from '../core/catalog';
-import { computeCombatStats, expForNextLevel, getZone, PlayerSave } from '../core/gameState';
-import { ClassId, InventoryItem, ResourceNode, WorldEntity } from '../core/types';
+import { CLASSES, ZONES } from '../core/catalog';
+import { computeCombatStats, expForNextLevel, getZone } from '../core/gameState';
+import type { PlayerSave } from '../core/gameState';
+import type { ClassId, EquipSlot, InventoryItem, ResourceNode, WorldEntity } from '../core/types';
+import { InventoryModal } from './InventoryModal';
+// Artes isométricas de referência (commit 2ea99ff no Jogo-Idle:
+// public/assets/design/). No projeto original são referência para os .glb;
+// aqui aparecem nos Mapas (uma por zona) e no Herói (folha das 6 classes).
+const envForestUrl = '/assets/design/env_forest_iso.jpg';
+const envRuinsUrl = '/assets/design/env_ruins_iso.jpg';
+const envAbyssUrl = '/assets/design/env_abyss_iso.jpg';
+const classesSheetUrl = '/assets/design/classes_design_sheet.jpg';
+// Retratos 128x128 recortados das folhas de personagens e folhas de
+// efeitos para os ícones das habilidades (6 classes).
+const portraitWarriorUrl = '/assets/icons/class_warrior.png';
+const portraitMageUrl = '/assets/icons/class_mage.png';
+const portraitArcherUrl = '/assets/icons/class_archer.png';
+const portraitAssassinUrl = '/assets/icons/class_assassin.png';
+const portraitSummonerUrl = '/assets/icons/class_summoner.png';
+const portraitPaladinUrl = '/assets/icons/class_paladin.png';
+const fxWarriorUrl = '/assets/effects/warrior.png';
+const fxArcherUrl = '/assets/effects/archer.png';
+const fxMageUrl = '/assets/effects/mage.png';
+const fxAssassinUrl = '/assets/effects/assassin.png';
+const fxSummonerUrl = '/assets/effects/summoner.png';
+const fxPaladinUrl = '/assets/effects/paladin.png';
+
+const PORTRAIT_URLS: Partial<Record<ClassId, string>> = {
+  warrior: portraitWarriorUrl,
+  mage: portraitMageUrl,
+  archer: portraitArcherUrl,
+  assassin: portraitAssassinUrl,
+  summoner: portraitSummonerUrl,
+  paladin: portraitPaladinUrl,
+};
+const FX_SHEET_URLS: Partial<Record<ClassId, string>> = {
+  warrior: fxWarriorUrl,
+  archer: fxArcherUrl,
+  mage: fxMageUrl,
+  assassin: fxAssassinUrl,
+  summoner: fxSummonerUrl,
+  paladin: fxPaladinUrl,
+};
+
+const ZONE_ART_URLS: Record<string, string> = {
+  forest: envForestUrl,
+  ruins: envRuinsUrl,
+  abyss: envAbyssUrl,
+};
 
 interface HUDProps {
   save: PlayerSave;
@@ -26,6 +72,8 @@ interface HUDProps {
   onSwitchClass: (classId: ClassId) => void;
   onAllocateStat: (stat: 'str' | 'agi' | 'int' | 'vit') => void;
   onEquipItem: (item: InventoryItem) => void;
+  onUnequipItem: (slot: EquipSlot) => void;
+  onCastUltimate: () => void;
   onUpgradeItem: (uid: string) => void;
   onCraftItem: () => void;
 }
@@ -33,15 +81,31 @@ interface HUDProps {
 type Tab = 'none' | 'char' | 'bag' | 'craft' | 'zones';
 
 const pct = (value: number, max: number) => Math.max(0, Math.min(100, (value / max) * 100));
-const mapPct = (value: number) => Math.max(3, Math.min(97, ((value + 34) / 68) * 100));
+const mapPct = (value: number) => Math.max(3, Math.min(97, ((value + 50) / 100) * 100));
 
 export const HUD: React.FC<HUDProps> = ({
   save, hp, mp, cooldowns, autoHunt, selectedTarget, combatLog,
   playerPos, entities, resources,
   onToggleAutoHunt, onCastSkill, onUsePotion, onRotateCamera, onZoom,
-  onChangeZone, onSwitchClass, onAllocateStat, onEquipItem, onUpgradeItem, onCraftItem,
+  onChangeZone, onSwitchClass, onAllocateStat, onEquipItem, onUnequipItem, onCastUltimate, onUpgradeItem, onCraftItem,
 }) => {
   const [activeTab, setActiveTab] = useState<Tab>('none');
+
+  // Tecla I abre/fecha o inventário em qualquer foco (botões incluídos);
+  // captura no window para nenhum controlo engolir o atalho. Esc fecha.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'KeyI') {
+        e.preventDefault();
+        setActiveTab((tab) => (tab === 'bag' ? 'none' : 'bag'));
+      } else if (e.code === 'Escape') {
+        setActiveTab('none');
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   const cls = CLASSES[save.classId];
   const stats = computeCombatStats(save);
   const nextExp = expForNextLevel(save.level);
@@ -51,9 +115,23 @@ export const HUD: React.FC<HUDProps> = ({
     <div className="hud">
       <div className="hud-top">
         <div className="panel player-card">
-          <div className="level-badge" style={{ backgroundColor: cls.primaryColor }}>
-            Nv.{save.level}
-          </div>
+          {PORTRAIT_URLS[save.classId] ? (
+            <div className="player-portrait-wrap">
+              <img
+                className="player-portrait"
+                src={PORTRAIT_URLS[save.classId]}
+                alt={`Retrato do ${cls.name}`}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+              />
+              <span className="level-chip" style={{ backgroundColor: cls.primaryColor }}>
+                Nv.{save.level}
+              </span>
+            </div>
+          ) : (
+            <div className="level-badge" style={{ backgroundColor: cls.primaryColor }}>
+              Nv.{save.level}
+            </div>
+          )}
           <div className="player-meta">
             <div className="player-name">
               <span>{save.name} · {cls.name}</span>
@@ -131,12 +209,22 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       </div>
 
-      {activeTab !== 'none' && (
+      {activeTab === 'bag' && (
+        <InventoryModal
+          save={save}
+          portraitUrl={PORTRAIT_URLS[save.classId]}
+          onClose={() => setActiveTab('none')}
+          onEquipItem={onEquipItem}
+          onUnequipItem={onUnequipItem}
+          onUpgradeItem={onUpgradeItem}
+        />
+      )}
+
+      {activeTab !== 'none' && activeTab !== 'bag' && (
         <div className="panel modal-panel">
           <div className="modal-head">
             <h2>
               {activeTab === 'char' && 'Personagem, Classe & Atributos'}
-              {activeTab === 'bag' && `Mochila (${save.inventory.length}/30)`}
               {activeTab === 'craft' && 'Profissões & Forja'}
               {activeTab === 'zones' && 'Mapas de Mundo Aberto'}
             </h2>
@@ -145,6 +233,11 @@ export const HUD: React.FC<HUDProps> = ({
 
           {activeTab === 'char' && (
             <div>
+              <img
+                className="classes-sheet"
+                src={classesSheetUrl}
+                alt="Arte das 6 classes: Guerreiro, Arqueiro, Mago, Assassino, Invocador e Paladino"
+              />
               <div className="section-label">Trocar classe (6 classes):</div>
               <div className="class-grid">
                 {(Object.keys(CLASSES) as ClassId[]).map((cid) => (
@@ -153,8 +246,25 @@ export const HUD: React.FC<HUDProps> = ({
                     onClick={() => onSwitchClass(cid)}
                     className={`btn class-btn ${save.classId === cid ? 'active' : ''}`}
                     title={CLASSES[cid].role}
+                    aria-label={`Trocar para ${CLASSES[cid].name}`}
                   >
-                    {CLASSES[cid].name}
+                    {PORTRAIT_URLS[cid] ? (
+                      <img
+                        className="class-portrait"
+                        src={PORTRAIT_URLS[cid]}
+                        alt=""
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      />
+                    ) : (
+                      <span
+                        className="class-portrait class-portrait-fallback"
+                        style={{ backgroundColor: CLASSES[cid].primaryColor }}
+                        aria-hidden="true"
+                      >
+                        {CLASSES[cid].name.charAt(0)}
+                      </span>
+                    )}
+                    <span>{CLASSES[cid].name}</span>
                   </button>
                 ))}
               </div>
@@ -181,38 +291,6 @@ export const HUD: React.FC<HUDProps> = ({
                   </button>
                 </div>
               ))}
-            </div>
-          )}
-
-          {activeTab === 'bag' && (
-            <div className="item-list">
-              {save.inventory.length === 0 && <div className="empty">Nenhum item na mochila.</div>}
-              {save.inventory.map((item) => {
-                const isEquipped = save.equipped[item.slot]?.uid === item.uid;
-                return (
-                  <div key={item.uid} className="item-row">
-                    <div>
-                      <div className="item-name" style={{ color: RARITY_COLORS[item.rarity] }}>
-                        {item.name}{item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}
-                      </div>
-                      <div className="item-sub">
-                        {RARITY_LABELS[item.rarity]} · {item.slot.toUpperCase()} · Nv.{item.levelReq}
-                      </div>
-                    </div>
-                    <div className="item-actions">
-                      <button className="btn" onClick={() => onUpgradeItem(item.uid)}>
-                        Forjar ({50 * (item.upgradeLevel + 1)}g)
-                      </button>
-                      <button
-                        className={`btn ${isEquipped ? 'btn-auto-on' : ''}`}
-                        onClick={() => onEquipItem(item)}
-                      >
-                        {isEquipped ? 'Equipado' : 'Equipar'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           )}
 
@@ -246,7 +324,14 @@ export const HUD: React.FC<HUDProps> = ({
                   className={`btn zone-btn ${save.zoneId === z.id ? 'active' : ''}`}
                   onClick={() => { onChangeZone(z.id); setActiveTab('none'); }}
                 >
-                  <span>
+                  {ZONE_ART_URLS[z.id] && (
+                    <img
+                      className="zone-thumb"
+                      src={ZONE_ART_URLS[z.id]}
+                      alt={`Arte isométrica de ${z.name}`}
+                    />
+                  )}
+                  <span className="zone-btn-text">
                     <strong>{z.name}</strong><br />
                     <small>Recomendado: Nv.{z.minLevel}+</small>
                   </span>
@@ -270,8 +355,20 @@ export const HUD: React.FC<HUDProps> = ({
               <button
                 key={sk.id} className="skill-btn" onClick={() => onCastSkill(idx)}
                 title={`${sk.name}: ${sk.description} (MP ${sk.manaCost})`}
+                aria-label={`${sk.name} [${sk.key}]`}
               >
-                <Zap size={16} style={{ color: sk.color }} />
+                {FX_SHEET_URLS[save.classId] && sk.fxRow !== undefined ? (
+                  <span
+                    className="skill-fx"
+                    aria-hidden="true"
+                    style={{
+                      backgroundImage: `url(${FX_SHEET_URLS[save.classId]})`,
+                      backgroundPosition: `40% ${(sk.fxRow / 3) * 100}%`,
+                    }}
+                  />
+                ) : (
+                  <Zap size={16} style={{ color: sk.color }} />
+                )}
                 <span>[{sk.key}]</span>
                 {cd > 0 && <div className="skill-cd">{cd.toFixed(1)}s</div>}
               </button>
@@ -281,6 +378,17 @@ export const HUD: React.FC<HUDProps> = ({
             <Heart size={16} />
             <span>[Q]</span>
           </button>
+          <button
+            className="skill-btn ultimate-btn" onClick={onCastUltimate}
+            title="Rajada [R]: explosão em área (MP 30)"
+            aria-label="Rajada [R]"
+          >
+            <Zap size={16} style={{ color: cls.accentColor }} />
+            <span>[R]</span>
+            {(cooldowns.ultimate || 0) > 0 && (
+              <div className="skill-cd">{(cooldowns.ultimate || 0).toFixed(1)}s</div>
+            )}
+          </button>
         </div>
 
         <div className="panel menu-bar">
@@ -288,7 +396,7 @@ export const HUD: React.FC<HUDProps> = ({
             <UserPlus size={16} style={{ color: '#fbbf24' }} /> Herói
           </button>
           <button className="menu-btn" onClick={() => setActiveTab(activeTab === 'bag' ? 'none' : 'bag')}>
-            <Backpack size={16} style={{ color: '#38bdf8' }} /> Mochila
+            <Backpack size={16} style={{ color: '#38bdf8' }} /> Mochila [I]
           </button>
           <button className="menu-btn" onClick={() => setActiveTab(activeTab === 'craft' ? 'none' : 'craft')}>
             <Hammer size={16} style={{ color: '#fb923c' }} /> Forja

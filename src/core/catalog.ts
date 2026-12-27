@@ -1,4 +1,19 @@
-import { ClassDef, ClassId, ItemTemplate, MonsterTemplate, Rarity, ZoneDef } from './types';
+import type { ClassDef, ClassId, EquipSlot, ItemKind, ItemTemplate, MonsterTemplate, Rarity, ZoneDef } from './types';
+
+/** Filtro da mochila de um item: VFX explícito, armas (principal+secundária), resto armadura/acessório. */
+export function itemKind(item: ItemTemplate): ItemKind {
+  if (item.kind) return item.kind;
+  return item.slot === 'weapon' || item.slot === 'offhand' ? 'weapon' : 'armor';
+}
+/** Item pode ser equipado pela classe ativa? (sem classes = todas) */
+export function itemFitsClass(item: ItemTemplate, classId: ClassId): boolean {
+  return !item.classes || item.classes.includes(classId);
+}
+/** Rótulos dos slots do paperdoll (mapeamento dos slots do save). */
+export const SLOT_LABELS: Record<EquipSlot, string> = {
+  helmet: 'Cabeça', armor: 'Peito', gloves: 'Mãos', legs: 'Pernas', boots: 'Pés',
+  weapon: 'Arma principal', offhand: 'Arma secundária', amulet: 'Relíquia', ring: 'Anel',
+};
 
 export const RARITY_COLORS: Record<Rarity, string> = {
   common: '#9ca3af', uncommon: '#22c55e', rare: '#3b82f6',
@@ -15,7 +30,7 @@ export const RARITY_LABELS: Record<Rarity, string> = {
 const skill = (
   id: string, key: string, name: string, description: string, cooldown: number,
   manaCost: number, damageMult: number, range: number, color: string,
-  extra: Partial<{ aoeRadius: number; healPct: number; summon: boolean }> = {},
+  extra: Partial<{ aoeRadius: number; healPct: number; summon: boolean; fxRow: number; fxMode: 'projectile' | 'impact' | 'aoe' | 'self' }> = {},
 ) => ({ id, key, name, description, cooldown, manaCost, damageMult, range, color, ...extra });
 
 export const CLASSES: Record<ClassId, ClassDef> = {
@@ -24,10 +39,10 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     primaryColor: '#b91c1c', accentColor: '#fbbf24', attackRange: 2.4,
     baseStats: { maxHp: 320, maxMp: 90, atk: 28, def: 18, spd: 5.2, critChance: 0.12, critDamage: 1.65 },
     skills: [
-      skill('w1', '1', 'Corte Sísmico', 'Golpe frontal devastador.', 3.5, 12, 1.85, 2.8, '#f59e0b'),
-      skill('w2', '2', 'Redemoinho de Aço', 'Dano em área ao redor.', 6, 22, 1.6, 3.4, '#ef4444', { aoeRadius: 3.6 }),
-      skill('w3', '3', 'Grito de Guerra', 'Recupera vigor em combate.', 10, 20, 0.5, 2.5, '#fbbf24', { healPct: 0.25 }),
-      skill('w4', '4', 'Execução Imperial', 'Impacto massivo no alvo.', 14, 35, 3.1, 3.2, '#dc2626'),
+      skill('w1', '1', 'Corte Sísmico', 'Golpe frontal devastador.', 3.5, 12, 1.85, 2.8, '#f59e0b', { fxRow: 3, fxMode: 'impact' }),
+      skill('w2', '2', 'Redemoinho de Aço', 'Dano em área ao redor.', 6, 22, 1.6, 3.4, '#ef4444', { aoeRadius: 3.6, fxRow: 2, fxMode: 'aoe' }),
+      skill('w3', '3', 'Grito de Guerra', 'Recupera vigor em combate.', 10, 20, 0.5, 2.5, '#fbbf24', { healPct: 0.25, fxRow: 0, fxMode: 'self' }),
+      skill('w4', '4', 'Execução Imperial', 'Impacto massivo no alvo.', 14, 35, 3.1, 3.2, '#dc2626', { fxRow: 1, fxMode: 'impact' }),
     ],
   },
   archer: {
@@ -35,10 +50,10 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     primaryColor: '#15803d', accentColor: '#a3e635', attackRange: 8.5,
     baseStats: { maxHp: 230, maxMp: 120, atk: 32, def: 10, spd: 6.2, critChance: 0.22, critDamage: 1.9 },
     skills: [
-      skill('a1', '1', 'Disparo Perfurante', 'Flecha de alta velocidade.', 3, 14, 1.9, 9, '#84cc16'),
-      skill('a2', '2', 'Chuva de Flechas', 'Bombardeio em área.', 6.5, 25, 1.65, 9, '#22c55e', { aoeRadius: 4 }),
-      skill('a3', '3', 'Passo do Vento', 'Foco e recuperação rápida.', 9, 18, 1.1, 8.5, '#bef264', { healPct: 0.18 }),
-      skill('a4', '4', 'Flecha Solar', 'Disparo crítico concentrado.', 13, 36, 3.2, 10, '#facc15'),
+      skill('a1', '1', 'Disparo Perfurante', 'Flecha de alta velocidade.', 3, 14, 1.9, 9, '#84cc16', { fxRow: 2, fxMode: 'projectile' }),
+      skill('a2', '2', 'Chuva de Flechas', 'Bombardeio em área.', 6.5, 25, 1.65, 9, '#22c55e', { aoeRadius: 4, fxRow: 1, fxMode: 'aoe' }),
+      skill('a3', '3', 'Passo do Vento', 'Foco e recuperação rápida.', 9, 18, 1.1, 8.5, '#bef264', { healPct: 0.18, fxRow: 3, fxMode: 'self' }),
+      skill('a4', '4', 'Flecha Solar', 'Disparo crítico concentrado.', 13, 36, 3.2, 10, '#facc15', { fxRow: 0, fxMode: 'projectile' }),
     ],
   },
   mage: {
@@ -46,10 +61,10 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     primaryColor: '#1d4ed8', accentColor: '#38bdf8', attackRange: 8,
     baseStats: { maxHp: 200, maxMp: 180, atk: 38, def: 8, spd: 5.4, critChance: 0.18, critDamage: 1.85 },
     skills: [
-      skill('m1', '1', 'Esfera Ígnea', 'Projétil arcano explosivo.', 3.2, 18, 2, 8.5, '#f97316'),
-      skill('m2', '2', 'Nova Glacial', 'Congela e fere inimigos próximos.', 6, 28, 1.75, 6.5, '#38bdf8', { aoeRadius: 4.2 }),
-      skill('m3', '3', 'Barreira Etérea', 'Converte mana em vitalidade.', 10, 26, 0.6, 7, '#60a5fa', { healPct: 0.24 }),
-      skill('m4', '4', 'Tempestade Astral', 'Descarga arcana máxima.', 14, 48, 3.5, 9, '#818cf8', { aoeRadius: 3.8 }),
+      skill('m1', '1', 'Esfera Ígnea', 'Projétil arcano explosivo.', 3.2, 18, 2, 8.5, '#f97316', { fxRow: 0, fxMode: 'projectile' }),
+      skill('m2', '2', 'Nova Glacial', 'Congela e fere inimigos próximos.', 6, 28, 1.75, 6.5, '#38bdf8', { aoeRadius: 4.2, fxRow: 1, fxMode: 'aoe' }),
+      skill('m3', '3', 'Barreira Etérea', 'Converte mana em vitalidade.', 10, 26, 0.6, 7, '#60a5fa', { healPct: 0.24, fxRow: 3, fxMode: 'self' }),
+      skill('m4', '4', 'Tempestade Astral', 'Descarga arcana máxima.', 14, 48, 3.5, 9, '#818cf8', { aoeRadius: 3.8, fxRow: 2, fxMode: 'aoe' }),
     ],
   },
   assassin: {
@@ -57,10 +72,10 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     primaryColor: '#374151', accentColor: '#c084fc', attackRange: 2.2,
     baseStats: { maxHp: 225, maxMp: 130, atk: 35, def: 11, spd: 6.6, critChance: 0.28, critDamage: 2.1 },
     skills: [
-      skill('s1', '1', 'Corte Sombrio', 'Ataque duplo letal.', 2.8, 14, 1.95, 2.6, '#a855f7'),
-      skill('s2', '2', 'Lâminas Venenosas', 'Golpe circular tóxico.', 5.5, 22, 1.65, 3, '#10b981', { aoeRadius: 3.2 }),
-      skill('s3', '3', 'Passo das Sombras', 'Drena essência vital.', 9, 20, 1.4, 3, '#c084fc', { healPct: 0.22 }),
-      skill('s4', '4', 'Sentença Abissal', 'Golpe crítico devastador.', 12.5, 34, 3.4, 2.8, '#7e22ce'),
+      skill('s1', '1', 'Corte Sombrio', 'Ataque duplo letal.', 2.8, 14, 1.95, 2.6, '#a855f7', { fxRow: 0, fxMode: 'impact' }),
+      skill('s2', '2', 'Lâminas Venenosas', 'Golpe circular tóxico.', 5.5, 22, 1.65, 3, '#10b981', { aoeRadius: 3.2, fxRow: 3, fxMode: 'aoe' }),
+      skill('s3', '3', 'Passo das Sombras', 'Drena essência vital.', 9, 20, 1.4, 3, '#c084fc', { healPct: 0.22, fxRow: 1, fxMode: 'self' }),
+      skill('s4', '4', 'Sentença Abissal', 'Golpe crítico devastador.', 12.5, 34, 3.4, 2.8, '#7e22ce', { fxRow: 2, fxMode: 'impact' }),
     ],
   },
   summoner: {
@@ -68,10 +83,10 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     primaryColor: '#581c87', accentColor: '#e879f9', attackRange: 7.5,
     baseStats: { maxHp: 220, maxMp: 170, atk: 33, def: 10, spd: 5.5, critChance: 0.16, critDamage: 1.8 },
     skills: [
-      skill('u1', '1', 'Lança de Almas', 'Disparo espiritual concentrado.', 3, 16, 1.85, 8, '#d946ef'),
-      skill('u2', '2', 'Chamado do Abismo', 'Invoca guardião espectral.', 8, 30, 1.7, 7.5, '#a855f7', { summon: true }),
-      skill('u3', '3', 'Sifão Vital', 'Absorve energia do alvo.', 8.5, 22, 1.35, 7.5, '#4ade80', { healPct: 0.26 }),
-      skill('u4', '4', 'Ruptura Necrótica', 'Explosão de energia sombria.', 14, 44, 3.3, 8.5, '#9333ea', { aoeRadius: 4 }),
+      skill('u1', '1', 'Lança de Almas', 'Disparo espiritual concentrado.', 3, 16, 1.85, 8, '#d946ef', { fxRow: 2, fxMode: 'projectile' }),
+      skill('u2', '2', 'Chamado do Abismo', 'Invoca guardião espectral.', 8, 30, 1.7, 7.5, '#a855f7', { summon: true, fxRow: 0, fxMode: 'self' }),
+      skill('u3', '3', 'Sifão Vital', 'Absorve energia do alvo.', 8.5, 22, 1.35, 7.5, '#4ade80', { healPct: 0.26, fxRow: 1, fxMode: 'self' }),
+      skill('u4', '4', 'Ruptura Necrótica', 'Explosão de energia sombria.', 14, 44, 3.3, 8.5, '#9333ea', { aoeRadius: 4, fxRow: 3, fxMode: 'aoe' }),
     ],
   },
   paladin: {
@@ -79,16 +94,16 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     primaryColor: '#b45309', accentColor: '#fde047', attackRange: 2.5,
     baseStats: { maxHp: 310, maxMp: 130, atk: 27, def: 20, spd: 5.3, critChance: 0.14, critDamage: 1.7 },
     skills: [
-      skill('p1', '1', 'Golpe Radiante', 'Impacto imbuído de luz.', 3.4, 15, 1.8, 2.8, '#fde047'),
-      skill('p2', '2', 'Consagração', 'Solo sagrado que fere inimigos.', 6.5, 24, 1.55, 3.5, '#facc15', { aoeRadius: 3.8 }),
-      skill('p3', '3', 'Luz Restauradora', 'Cura profunda imediata.', 8.5, 25, 0.4, 3, '#fef08a', { healPct: 0.34 }),
-      skill('p4', '4', 'Julgamento Divino', 'Martelo celestial no alvo.', 13.5, 38, 3, 4.5, '#f59e0b'),
+      skill('p1', '1', 'Golpe Radiante', 'Impacto imbuído de luz.', 3.4, 15, 1.8, 2.8, '#fde047', { fxRow: 0, fxMode: 'impact' }),
+      skill('p2', '2', 'Consagração', 'Solo sagrado que fere inimigos.', 6.5, 24, 1.55, 3.5, '#facc15', { aoeRadius: 3.8, fxRow: 3, fxMode: 'aoe' }),
+      skill('p3', '3', 'Luz Restauradora', 'Cura profunda imediata.', 8.5, 25, 0.4, 3, '#fef08a', { healPct: 0.34, fxRow: 2, fxMode: 'self' }),
+      skill('p4', '4', 'Julgamento Divino', 'Martelo celestial no alvo.', 13.5, 38, 3, 4.5, '#f59e0b', { fxRow: 1, fxMode: 'impact' }),
     ],
   },
 };
 
 export const ZONES: ZoneDef[] = [
-  { id: 'forest', name: 'Bosque Crepuscular', minLevel: 1, groundColor: '#1d2b1f', fogColor: '#0c1310', ambientColor: '#475569', lightColor: '#cbd5e1' },
+  { id: 'forest', name: 'Bosque Crepuscular', minLevel: 1, groundColor: '#24351f', fogColor: '#3d2766', ambientColor: '#7a6ba8', lightColor: '#ffd9a0' },
   { id: 'ruins', name: 'Ruínas de Cinza', minLevel: 6, groundColor: '#2c2620', fogColor: '#14110f', ambientColor: '#57534e', lightColor: '#fed7aa' },
   { id: 'abyss', name: 'Fenda Vulcânica', minLevel: 12, groundColor: '#261414', fogColor: '#120808', ambientColor: '#7f1d1d', lightColor: '#fca5a5' },
 ];
@@ -106,12 +121,15 @@ export const MONSTERS: MonsterTemplate[] = [
 ];
 
 export const ITEM_POOL: ItemTemplate[] = [
-  { id: 'blade_iron', name: 'Lâmina Forjada', slot: 'weapon', rarity: 'common', levelReq: 1, atk: 9 },
-  { id: 'shield_oak', name: 'Broquel Reforçado', slot: 'offhand', rarity: 'common', levelReq: 1, def: 6, hp: 25 },
+  { id: 'blade_iron', name: 'Lâmina Forjada', slot: 'weapon', rarity: 'common', levelReq: 1, atk: 9, classes: ['warrior', 'paladin', 'assassin'] },
+  { id: 'shield_oak', name: 'Broquel Reforçado', slot: 'offhand', rarity: 'common', levelReq: 1, def: 6, hp: 25, classes: ['warrior', 'paladin'] },
   { id: 'helm_leather', name: 'Elmo de Batedor', slot: 'helmet', rarity: 'uncommon', levelReq: 2, def: 7, hp: 35 },
-  { id: 'armor_chain', name: 'Cota de Malha Sombria', slot: 'armor', rarity: 'rare', levelReq: 4, def: 14, hp: 75 },
-  { id: 'gloves_hunter', name: 'Manoplas de Precisão', slot: 'gloves', rarity: 'uncommon', levelReq: 3, atk: 6, crit: 0.04 },
+  { id: 'armor_chain', name: 'Cota de Malha Sombria', slot: 'armor', rarity: 'rare', levelReq: 4, def: 14, hp: 75, classes: ['warrior', 'paladin'] },
+  { id: 'gloves_hunter', name: 'Manoplas de Precisão', slot: 'gloves', rarity: 'uncommon', levelReq: 3, atk: 6, crit: 0.04, classes: ['archer', 'assassin'] },
+  { id: 'greaves_moss', name: 'Grevas Musgosas', slot: 'legs', rarity: 'uncommon', levelReq: 3, def: 8, hp: 40 },
   { id: 'boots_wind', name: 'Botas do Crepúsculo', slot: 'boots', rarity: 'rare', levelReq: 5, def: 8, hp: 45 },
-  { id: 'ring_void', name: 'Anel do Abismo', slot: 'ring', rarity: 'epic', levelReq: 7, atk: 16, crit: 0.07 },
-  { id: 'amulet_sun', name: 'Amuleto Solar Antigo', slot: 'amulet', rarity: 'legendary', levelReq: 10, atk: 24, def: 14, hp: 140, crit: 0.09 },
+  { id: 'ring_void', name: 'Anel do Abismo', slot: 'ring', rarity: 'epic', levelReq: 7, atk: 16, crit: 0.07, range: 0.5, classes: ['mage', 'summoner'] },
+  { id: 'amulet_sun', name: 'Amuleto Solar Antigo', slot: 'amulet', rarity: 'legendary', levelReq: 10, atk: 24, def: 14, hp: 140, crit: 0.09, range: 0.5, classes: ['mage', 'paladin', 'summoner'] },
+  { id: 'sigil_flame', name: 'Sigilo de Chamas Vivas', slot: 'amulet', rarity: 'epic', levelReq: 6, atk: 14, crit: 0.05, kind: 'vfx', classes: ['mage', 'summoner'] },
+  { id: 'rune_storm', name: 'Runa da Tempestade', slot: 'ring', rarity: 'rare', levelReq: 5, atk: 10, crit: 0.04, range: 0.4, kind: 'vfx', classes: ['mage', 'archer', 'summoner'] },
 ];

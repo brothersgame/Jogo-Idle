@@ -31,6 +31,17 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
   justify-content: center; font-weight: 800; color: #fff; border: 1px solid rgba(255,255,255,.25);
   font-size: 12px; text-align: center;
 }
+.player-portrait-wrap { position: relative; flex: 0 0 auto; }
+.player-portrait {
+  display: block; width: 54px; height: 54px; border-radius: 10px; object-fit: cover;
+  background: radial-gradient(circle at 50% 35%, #334155, #0f172a 75%);
+  border: 1px solid rgba(245,158,11,.45);
+}
+.level-chip {
+  position: absolute; right: -5px; bottom: -5px; padding: 1px 6px; border-radius: 999px;
+  font-size: 10px; font-weight: 800; color: #fff; border: 1px solid rgba(255,255,255,.35);
+  text-shadow: 0 1px 2px rgba(0,0,0,.6);
+}
 .player-meta { flex: 1; min-width: 190px; }
 .player-name { font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; gap: 12px; }
 .gold { color: #fbbf24; font-weight: 700; }
@@ -58,6 +69,7 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
 .minimap-title {
   position: absolute; top: 4px; left: 0; right: 0; text-align: center;
   font-size: 9px; font-weight: 800; letter-spacing: .08em; color: #fcd34d; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; box-sizing: border-box;
 }
 .minimap-dot { position: absolute; width: 6px; height: 6px; border-radius: 50%; transform: translate(-50%, -50%); }
 .minimap-player { width: 8px; height: 8px; background: #fbbf24; border: 2px solid #fff; z-index: 2; }
@@ -83,7 +95,16 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
 .modal-head h2 { font-size: 13px; margin: 0; text-transform: uppercase; letter-spacing: .08em; color: #fcd34d; }
 .section-label { font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; }
 .class-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.class-btn { text-align: left; }
+.class-btn { text-align: left; align-items: center; }
+.class-portrait {
+  width: 40px; height: 40px; flex: 0 0 auto; border-radius: 8px; object-fit: cover;
+  background: radial-gradient(circle at 50% 35%, #334155, #0f172a 75%);
+  border: 1px solid rgba(255,255,255,.18);
+}
+.class-portrait-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 800; color: #fff;
+}
 .class-btn.active { border-color: #f59e0b; background: rgba(245,158,11,.18); color: #fde68a; }
 .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: rgba(0,0,0,.4); padding: 10px; border-radius: 8px; font-size: 12px; margin: 12px 0; }
 .stat-row { display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,.3); padding: 5px 10px; border-radius: 6px; margin-top: 4px; font-size: 12px; text-transform: uppercase; }
@@ -96,8 +117,17 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
 .item-actions { display: flex; gap: 6px; }
 .empty { text-align: center; color: #94a3b8; padding: 24px 0; font-size: 12px; }
 .prof-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; background: rgba(0,0,0,.4); padding: 10px; border-radius: 8px; font-size: 12px; }
-.zone-btn { width: 100%; justify-content: space-between; padding: 12px; margin-bottom: 8px; text-align: left; }
+.zone-btn { width: 100%; justify-content: space-between; padding: 8px 12px 8px 8px; margin-bottom: 8px; text-align: left; gap: 12px; }
 .zone-btn.active { border-color: #f59e0b; background: rgba(245,158,11,.16); }
+.zone-thumb {
+  width: 112px; height: 63px; flex: 0 0 auto; object-fit: cover;
+  border-radius: 8px; border: 1px solid rgba(255,255,255,.16);
+}
+.zone-btn-text { flex: 1; min-width: 0; }
+.classes-sheet {
+  display: block; width: 100%; height: auto; border-radius: 10px;
+  border: 1px solid rgba(245,158,11,.35); margin-bottom: 12px;
+}
 
 .hud-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .combat-log { width: 288px; padding: 10px; font-size: 11px; color: #cbd5e1; background: rgba(0,0,0,.65); }
@@ -109,6 +139,10 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
   align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 800;
 }
 .skill-btn:hover { border-color: #f59e0b; }
+.skill-fx {
+  width: 32px; height: 27px; flex: 0 0 auto;
+  background-size: 600% 400%; background-repeat: no-repeat;
+}
 .skill-cd {
   position: absolute; inset: 0; border-radius: 12px; background: rgba(0,0,0,.82);
   display: flex; align-items: center; justify-content: center; color: #fcd34d; font-size: 12px;
@@ -127,4 +161,111 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
   .player-card { min-width: 220px; }
   .target-card { display: none; }
   .hud-bottom { flex-wrap: wrap; justify-content: center; }
+}
+
+/* Space: HUD cabe no telemóvel em retrato (o original foi pensado deitado).
+   Só encolhe/reorganiza painéis — nenhum controlo desaparece. */
+@media (max-width: 640px) {
+  .hud { padding: 8px; }
+  .hud-top { gap: 8px; }
+  .player-card { min-width: 0; flex: 1 1 auto; padding: 8px; gap: 8px; }
+  .player-meta { min-width: 0; }
+  .player-name { font-size: 12px; }
+  .level-badge { width: 36px; height: 36px; }
+  .player-portrait { width: 44px; height: 44px; }
+  .class-portrait { width: 34px; height: 34px; }
+  .top-right { flex: 0 0 auto; }
+  .minimap { width: 88px; height: 88px; }
+  .minimap-title { font-size: 7.5px; letter-spacing: .02em; }
+  .controls { flex-wrap: wrap; justify-content: flex-end; max-width: 148px; padding: 6px; gap: 4px; }
+  .btn { padding: 6px 8px; font-size: 11px; white-space: nowrap; }
+  .btn-icon { padding: 7px; }
+  .skill-btn { width: 48px; height: 48px; }
+  .skill-bar { gap: 6px; padding: 6px; }
+  .menu-btn { padding: 6px 8px; }
+  .modal-panel { max-width: 100%; }
+  .zone-thumb { width: 84px; height: 47px; }
+}
+
+/* Inventário (tecla I): overlay acima de seletor de classes/tooltips. */
+.inventory-overlay {
+  position: fixed; inset: 0; z-index: 90; pointer-events: auto;
+  background: rgba(5, 6, 12, 0.72); display: flex; align-items: center;
+  justify-content: center; padding: 14px; overflow-y: auto;
+}
+.inventory-panel {
+  width: 100%; max-width: 880px; max-height: calc(100dvh - 28px); overflow-y: auto;
+  background: rgba(13, 16, 23, 0.97); color: #e2e8f0;
+  border: 1px solid #d97706; border-radius: 14px; padding: 16px;
+  box-shadow: 0 24px 64px rgba(0,0,0,.7);
+}
+.inventory-cols { display: grid; grid-template-columns: 1fr 1.15fr; gap: 18px; }
+.paperdoll-head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.paperdoll-portrait {
+  width: 64px; height: 64px; border-radius: 12px; object-fit: cover;
+  border: 1px solid #d97706;
+  background: radial-gradient(circle at 50% 35%, #334155, #0f172a 75%);
+}
+.paperdoll-name { font-size: 16px; font-weight: 800; }
+.paperdoll-class { font-size: 11px; color: #94a3b8; }
+.paperdoll-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.paperdoll-slot {
+  border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 8px;
+  background: rgba(0,0,0,.4); min-height: 86px; display: flex; flex-direction: column; gap: 3px;
+}
+.paperdoll-slot-label { font-size: 9px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #fcd34d; }
+.paperdoll-slot-icon { display: flex; }
+.paperdoll-slot-name { font-size: 11px; font-weight: 700; line-height: 1.25; }
+.paperdoll-slot-empty { font-size: 11px; color: #64748b; margin-top: 8px; }
+.paperdoll-unequip { align-self: flex-start; padding: 3px 8px; font-size: 10px; margin-top: auto; }
+.legacy-ring {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  margin-top: 8px; font-size: 11px; background: rgba(0,0,0,.35);
+  border: 1px solid rgba(255,255,255,.12); border-radius: 8px; padding: 6px 8px;
+}
+.inventory-stats {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;
+  background: rgba(0,0,0,.45); border: 1px solid rgba(217,119,6,.4);
+  border-radius: 10px; padding: 10px; font-size: 12px;
+}
+.inventory-stats strong { color: #fcd34d; }
+.delta-up { color: #4ade80; font-weight: 800; }
+.delta-down { color: #f87171; font-weight: 800; }
+.delta-flat { color: #94a3b8; }
+.inventory-preview-note { font-size: 10px; color: #94a3b8; margin-top: 6px; }
+.inventory-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.inventory-materials {
+  display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: #cbd5e1;
+  margin-bottom: 10px;
+}
+.backpack-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+.backpack-cell {
+  position: relative; aspect-ratio: 1; min-height: 48px; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.14); background: rgba(0,0,0,.45);
+  color: #e2e8f0; display: flex; align-items: center; justify-content: center;
+}
+.backpack-cell:hover, .backpack-cell.previewing { background: rgba(217,119,6,.22); }
+.backpack-cell.equipped { box-shadow: inset 0 0 0 2px rgba(245,158,11,.85); }
+.backpack-cell.incompatible { opacity: .55; }
+.backpack-cell.empty-cell { border-style: dashed; border-color: rgba(255,255,255,.08); }
+.stack-badge {
+  position: absolute; right: 4px; bottom: 3px; font-size: 10px; font-weight: 800; color: #fcd34d;
+}
+.equipped-badge {
+  position: absolute; left: 4px; top: 3px; font-size: 9px; font-weight: 900;
+  color: #0b0c10; background: #f59e0b; border-radius: 4px; padding: 0 4px;
+}
+.lock-badge { position: absolute; right: 4px; top: 3px; color: #f87171; display: flex; }
+.inventory-detail {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  margin-top: 12px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 10px; padding: 10px; font-size: 12px; min-height: 64px;
+}
+.ultimate-btn { border-color: rgba(217,119,6,.65); background: rgba(69,26,3,.65); }
+@media (max-width: 760px) {
+  .inventory-cols { grid-template-columns: 1fr; }
+  .inventory-overlay { padding: 8px; align-items: flex-start; }
+  .inventory-panel { max-height: calc(100dvh - 16px); padding: 12px; }
+  .backpack-cell { min-height: 44px; }
+  .inventory-detail { flex-direction: column; align-items: stretch; }
 }

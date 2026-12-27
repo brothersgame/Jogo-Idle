@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CLASSES, ITEM_POOL } from './core/catalog';
+import { CLASSES, ITEM_POOL, itemFitsClass } from './core/catalog';
 import {
   computeCombatStats, createVfx, expForNextLevel, getZone, loadSave, persistSave,
-  PlayerSave, rollDrop, spawnZoneEntities, spawnZoneResources,
+  rollDrop, spawnZoneEntities, spawnZoneResources,
 } from './core/gameState';
-import { ClassId, InventoryItem, ResourceNode, VfxEvent, WorldEntity } from './core/types';
+import type { ClassId, EquipSlot, InventoryItem, ResourceNode, VfxEvent, WorldEntity } from './core/types';
+import type { PlayerSave } from './core/gameState';
 import { IsoWorldRenderer } from './engine/IsoWorldRenderer';
 import { HUD } from './ui/HUD';
 
@@ -12,7 +13,7 @@ interface Sim {
   px: number; pz: number; rotY: number;
   moveTarget: { x: number; z: number } | null;
   keys: Set<string>;
-  basicCd: number; attackAnim: number; summonTimer: number;
+  basicCd: number; attackAnim: number; summonTimer: number; playerHitFlash: number;
   entities: WorldEntity[]; resources: ResourceNode[]; vfx: VfxEvent[];
 }
 
@@ -56,7 +57,7 @@ export default function App() {
 
   const [combatLog, setCombatLog] = useState<string[]>([
     'Bem-vindo ao Idle RPG Novo (isométrico 3D).',
-    'WASD/setas ou clique no chão para mover. Q poção, E gira a câmera.',
+    'WASD/setas ou clique no chão para mover. 1-4 habilidades, R rajada, Q poção, I inventário, E gira a câmera.',
   ]);
   const pushLog = (msg: string) => {
     setCombatLog((prev) => [...prev.slice(-14), msg]);
@@ -64,7 +65,7 @@ export default function App() {
 
   const simRef = useRef<Sim>({
     px: 0, pz: 0, rotY: 0, moveTarget: null, keys: new Set<string>(),
-    basicCd: 0, attackAnim: 0, summonTimer: 0,
+    basicCd: 0, attackAnim: 0, summonTimer: 0, playerHitFlash: 0,
     entities: spawnZoneEntities(save.zoneId),
     resources: spawnZoneResources(),
     vfx: [],
@@ -108,11 +109,21 @@ export default function App() {
     commitSave({ ...prev, level, exp, gold, statPoints, kills, inventory });
   };
 
-  const applyDamageToEntity = (ent: WorldEntity, rawDmg: number, isCrit: boolean, color: string) => {
+  const applyDamageToEntity = (
+    ent: WorldEntity, rawDmg: number, isCrit: boolean, color: string, quiet = false,
+    fx?: { fxClass: ClassId; fxRow: number },
+  ) => {
     const finalDmg = Math.max(1, Math.round(rawDmg - ent.def * 0.45));
     ent.hp -= finalDmg;
     ent.hitFlash = 0.16;
-    simRef.current.vfx.push(createVfx('slash', ent.x, ent.z, isCrit ? '#fbbf24' : color, 1.4));
+    // Hit-flash: flipbook curto da linha da habilidade sobre o alvo.
+    if (fx) {
+      simRef.current.vfx.push(createVfx('slash', ent.x, ent.z, color, 1.15, undefined, undefined, {
+        ttl: 0.3, fxClass: fx.fxClass, fxRow: fx.fxRow, fxMode: 'impact',
+      }));
+    } else if (!quiet) {
+      simRef.current.vfx.push(createVfx('slash', ent.x, ent.z, isCrit ? '#fbbf24' : color, 1.4));
+    }
     if (ent.hp <= 0 && ent.state !== 'dead') {
       ent.hp = 0;
       ent.state = 'dead';
@@ -143,38 +154,109 @@ export default function App() {
     cooldownsRef.current[skill.id] = skill.cooldown;
     sim.attackAnim = 1;
 
+    // Efeito animado da folha de habilidades da classe (quando existe);
+    // substitui o VFX genérico desta habilidade.
+    const hasFx = skill.fxRow !== undefined && skill.fxMode !== undefined;
+    if (hasFx && skill.fxMode !== 'self') {
+      // Flipbook de conjuração no herói antes do corte/projétil/impacto.
+      sim.vfx.push(createVfx('nova', sim.px, sim.pz, skill.color, 1.5, undefined, undefined, {
+        ttl: 0.34, fxClass: s.classId, fxRow: skill.fxRow, fxMode: 'self',
+      }));
+    }
+    if (hasFx) {
+      const mode = skill.fxMode;
+      const atTarget = mode === 'impact' || mode === 'aoe';
+      const fxX = atTarget && target ? target.x : sim.px;
+      const fxZ = atTarget && target ? target.z : sim.pz;
+      sim.vfx.push(createVfx(
+        mode === 'projectile' ? 'projectile' : 'nova',
+        fxX, fxZ, skill.color,
+        skill.aoeRadius ?? 2.2,
+        target?.x, target?.z,
+        {
+          ttl: mode === 'projectile' ? 0.5 : 0.68,
+          fxClass: s.classId, fxRow: skill.fxRow, fxMode: mode,
+        },
+      ));
+    }
+
     if (skill.healPct) {
       const heal = Math.round(stats.maxHp * skill.healPct);
       hpRef.current = Math.min(stats.maxHp, hpRef.current + heal);
-      sim.vfx.push(createVfx('heal', sim.px, sim.pz, skill.color, 2.2));
+      if (!hasFx) sim.vfx.push(createVfx('heal', sim.px, sim.pz, skill.color, 2.2));
       pushLog(`${skill.name}: +${heal} HP restaurado.`);
     }
     if (skill.summon) {
       sim.summonTimer = 16;
-      sim.vfx.push(createVfx('nova', sim.px, sim.pz, skill.color, 2.5));
+      if (!hasFx) sim.vfx.push(createVfx('nova', sim.px, sim.pz, skill.color, 2.5));
       pushLog(`${skill.name}: Guardião Espectral invocado!`);
     }
     if (skill.aoeRadius) {
       const cx = target ? target.x : sim.px;
       const cz = target ? target.z : sim.pz;
-      sim.vfx.push(createVfx('nova', cx, cz, skill.color, skill.aoeRadius));
+      if (!hasFx) sim.vfx.push(createVfx('nova', cx, cz, skill.color, skill.aoeRadius));
       for (const ent of sim.entities) {
         if (ent.state === 'dead') continue;
         if (Math.hypot(ent.x - cx, ent.z - cz) <= skill.aoeRadius) {
           const isCrit = Math.random() < stats.critChance;
           const dmg = stats.atk * skill.damageMult * (isCrit ? stats.critDamage : 1);
-          applyDamageToEntity(ent, dmg, isCrit, skill.color);
+          applyDamageToEntity(ent, dmg, isCrit, skill.color, hasFx,
+            hasFx ? { fxClass: s.classId, fxRow: skill.fxRow as number } : undefined);
         }
       }
     } else if (target) {
-      sim.vfx.push(createVfx('projectile', sim.px, sim.pz, skill.color, 1.2, target.x, target.z));
+      if (!hasFx) {
+        sim.vfx.push(createVfx('projectile', sim.px, sim.pz, skill.color, 1.2, target.x, target.z));
+      }
       const isCrit = Math.random() < stats.critChance;
       const dmg = stats.atk * skill.damageMult * (isCrit ? stats.critDamage : 1);
-      applyDamageToEntity(target, dmg, isCrit, skill.color);
+      applyDamageToEntity(target, dmg, isCrit, skill.color, hasFx,
+        hasFx ? { fxClass: s.classId, fxRow: skill.fxRow as number } : undefined);
     }
   };
   const castSkillRef = useRef(castSkill);
   castSkillRef.current = castSkill;
+
+  /** [R] Rajada: explosão em área à volta do alvo/herói, sem partir a barra 1-4. */
+  const castUltimate = () => {
+    const s = saveRef.current;
+    const cls = CLASSES[s.classId];
+    const skill = cls.skills[3];
+    if (!skill || (cooldownsRef.current.ultimate || 0) > 0 || mpRef.current < 30) return;
+    const sim = simRef.current;
+    const stats = computeCombatStats(s);
+    const target = sim.entities.find(
+      (e) => e.uid === selectedUidRef.current && e.state !== 'dead',
+    );
+    const cx = target ? target.x : sim.px;
+    const cz = target ? target.z : sim.pz;
+    mpRef.current = Math.max(0, mpRef.current - 30);
+    cooldownsRef.current.ultimate = 8;
+    sim.attackAnim = 1;
+    if (skill.fxRow !== undefined) {
+      sim.vfx.push(createVfx('nova', sim.px, sim.pz, skill.color, 1.7, undefined, undefined, {
+        ttl: 0.36, fxClass: s.classId, fxRow: skill.fxRow, fxMode: 'self',
+      }));
+      sim.vfx.push(createVfx('nova', cx, cz, skill.color, 4.4, undefined, undefined, {
+        ttl: 0.75, fxClass: s.classId, fxRow: skill.fxRow, fxMode: 'aoe',
+      }));
+    } else {
+      sim.vfx.push(createVfx('nova', cx, cz, skill.color, 4.4));
+    }
+    let hits = 0;
+    for (const ent of sim.entities) {
+      if (ent.state === 'dead') continue;
+      if (Math.hypot(ent.x - cx, ent.z - cz) <= 4.4) {
+        hits += 1;
+        const isCrit = Math.random() < stats.critChance;
+        applyDamageToEntity(ent, stats.atk * 2.3 * (isCrit ? stats.critDamage : 1), isCrit, skill.color, true,
+          skill.fxRow !== undefined ? { fxClass: s.classId, fxRow: skill.fxRow } : undefined);
+      }
+    }
+    pushLog(`Rajada [R] de ${cls.name} atingiu ${hits} inimigo(s).`);
+  };
+  const castUltimateRef = useRef(castUltimate);
+  castUltimateRef.current = castUltimate;
 
   const usePotion = () => {
     const stats = computeCombatStats(saveRef.current);
@@ -197,6 +279,7 @@ export default function App() {
       if (k === '3') castSkillRef.current(2);
       if (k === '4') castSkillRef.current(3);
       if (k === 'q') usePotionRef.current();
+      if (k === 'r') castUltimateRef.current();
       if (k === 'e') rendererRef.current?.rotateCamera(1);
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -233,8 +316,9 @@ export default function App() {
       mpRef.current = Math.min(stats.maxMp, mpRef.current + stats.maxMp * 0.04 * dt);
 
       for (const k of Object.keys(cooldownsRef.current)) {
-        if (cooldownsRef.current[k] > 0) {
-          cooldownsRef.current[k] = Math.max(0, cooldownsRef.current[k] - dt);
+        const cd = cooldownsRef.current[k] ?? 0;
+        if (cd > 0) {
+          cooldownsRef.current[k] = Math.max(0, cd - dt);
           cdDirty = true;
         }
       }
@@ -242,6 +326,7 @@ export default function App() {
       sim.basicCd = Math.max(0, sim.basicCd - dt);
       sim.attackAnim = Math.max(0, sim.attackAnim - dt * 2.8);
       sim.summonTimer = Math.max(0, sim.summonTimer - dt);
+      sim.playerHitFlash = Math.max(0, sim.playerHitFlash - dt * 3.2);
 
       // Movimento WASD/setas alinhado ao ângulo atual da câmara:
       // forward = (-cosA, -sinA), right = (sinA, -cosA).
@@ -278,8 +363,8 @@ export default function App() {
           sim.moveTarget = null;
         }
       }
-      sim.px = Math.max(-34, Math.min(34, sim.px));
-      sim.pz = Math.max(-34, Math.min(34, sim.pz));
+      sim.px = Math.max(-46, Math.min(46, sim.px));
+      sim.pz = Math.max(-46, Math.min(46, sim.pz));
 
       // Auto-Hunt & combate híbrido.
       let target = sim.entities.find(
@@ -307,7 +392,7 @@ export default function App() {
         } else {
           for (let i = 0; i < cls.skills.length; i++) {
             const sk = cls.skills[i];
-            if ((cooldownsRef.current[sk.id] || 0) <= 0 && mpRef.current >= sk.manaCost) {
+            if (sk && (cooldownsRef.current[sk.id] || 0) <= 0 && mpRef.current >= sk.manaCost) {
               castSkillRef.current(i);
               break;
             }
@@ -321,7 +406,10 @@ export default function App() {
             if (stats.attackRange > 4) {
               sim.vfx.push(createVfx('projectile', sim.px, sim.pz, cls.accentColor, 1, target.x, target.z));
             }
-            applyDamageToEntity(target, dmg, isCrit, cls.accentColor);
+            applyDamageToEntity(target, dmg, isCrit, cls.accentColor, false,
+              cls.skills[0]?.fxRow !== undefined
+                ? { fxClass: s.classId, fxRow: cls.skills[0].fxRow }
+                : undefined);
           }
         }
       }
@@ -379,6 +467,7 @@ export default function App() {
             ent.attackTimer = 1.6;
             const dmg = Math.max(1, Math.round(ent.atk - stats.def * 0.4));
             hpRef.current -= dmg;
+            sim.playerHitFlash = 1;
             if (hpRef.current <= 0) {
               sim.px = 0;
               sim.pz = 0;
@@ -397,7 +486,7 @@ export default function App() {
         {
           player: {
             x: sim.px, z: sim.pz, rotY: sim.rotY, moving,
-            attackAnim: sim.attackAnim, classDef: cls,
+            attackAnim: sim.attackAnim, classDef: cls, hitFlash: sim.playerHitFlash,
             summonActive: sim.summonTimer > 0,
           },
           entities: sim.entities,
@@ -487,8 +576,26 @@ export default function App() {
 
   const handleEquipItem = (item: InventoryItem) => {
     const prev = saveRef.current;
+    if (!itemFitsClass(item, prev.classId)) {
+      pushLog(`${item.name} não é compatível com ${CLASSES[prev.classId].name} (item mantido na mochila).`);
+      return;
+    }
+    if (item.levelReq > prev.level) {
+      pushLog(`${item.name} requer Nv.${item.levelReq}.`);
+      return;
+    }
     commitSave({ ...prev, equipped: { ...prev.equipped, [item.slot]: item } });
     pushLog(`Equipou ${item.name}.`);
+  };
+
+  const handleUnequipItem = (slot: EquipSlot) => {
+    const prev = saveRef.current;
+    const item = prev.equipped[slot];
+    if (!item) return;
+    const equipped = { ...prev.equipped };
+    delete equipped[slot];
+    commitSave({ ...prev, equipped });
+    pushLog(`Desequipou ${item.name} (continua na mochila).`);
   };
 
   const handleUpgradeItem = (uid: string) => {
@@ -496,6 +603,7 @@ export default function App() {
     const idx = prev.inventory.findIndex((i) => i.uid === uid);
     if (idx === -1) return;
     const item = prev.inventory[idx];
+    if (!item) return;
     const cost = 50 * (item.upgradeLevel + 1);
     if (prev.gold < cost) return;
     const upgraded = { ...item, upgradeLevel: item.upgradeLevel + 1 };
@@ -512,6 +620,7 @@ export default function App() {
     const base = ITEM_POOL[
       Math.min(ITEM_POOL.length - 1, Math.floor(prev.professions.smithing / 2) + 2)
     ];
+    if (!base) return;
     const crafted: InventoryItem = {
       ...base, rarity: 'rare', uid: `craft_${Date.now()}`, upgradeLevel: 1,
     };
@@ -554,6 +663,8 @@ export default function App() {
         onSwitchClass={handleSwitchClass}
         onAllocateStat={handleAllocateStat}
         onEquipItem={handleEquipItem}
+        onUnequipItem={handleUnequipItem}
+        onCastUltimate={castUltimate}
         onUpgradeItem={handleUpgradeItem}
         onCraftItem={handleCraftItem}
       />
