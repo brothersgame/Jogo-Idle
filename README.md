@@ -66,7 +66,16 @@ rig 3D articulado de fallback (sem quebrar). Os nomes de monstros estão
 reservados para a mesma troca quando os modelos existirem.
 
 Pastas de assets: `public/assets/models/`, `public/assets/textures/`,
-`public/assets/icons/`.
+`public/assets/icons/`, `public/assets/design/`.
+
+### Texturas de terreno e artes de referência
+
+- `public/assets/textures/`: `ground_forest.jpg`, `ground_ruins.jpg`,
+  `ground_abyss.jpg` (`1024×1024`, seamless, carregadas automaticamente por
+  `IsoWorldRenderer.ts` com `RepeatWrapping` e fallback para cor sólida)
+- `public/assets/design/`: `env_forest_iso.jpg`, `env_ruins_iso.jpg`,
+  `env_abyss_iso.jpg` (conceitos isométricos das 3 zonas) e
+  `classes_design_sheet.jpg` (referência visual das 6 classes para os `.glb`)
 
 ## Estrutura
 

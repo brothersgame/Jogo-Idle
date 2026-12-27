@@ -38,6 +38,8 @@ export class IsoWorldRenderer {
   private propGroup = new THREE.Group();
 
   private groundMesh!: THREE.Mesh;
+  private textureLoader = new THREE.TextureLoader();
+  private groundTextures = new Map<string, THREE.Texture>();
   private dirLight!: THREE.DirectionalLight;
   private ambientLight!: THREE.AmbientLight;
   private playerLight!: THREE.PointLight;
@@ -95,7 +97,7 @@ export class IsoWorldRenderer {
   }
 
   private setupLights() {
-    this.ambientLight = new THREE.AmbientLight('#475569', 1.15);
+    this.ambientLight = new THREE.AmbientLight('#475569', 1.35);
     this.scene.add(this.ambientLight);
 
     this.dirLight = new THREE.DirectionalLight('#e2e8f0', 2.2);
@@ -128,9 +130,52 @@ export class IsoWorldRenderer {
     const grid = new THREE.GridHelper(76, 38, '#ffffff', '#ffffff');
     const gridMat = grid.material as THREE.Material;
     gridMat.transparent = true;
-    gridMat.opacity = 0.04;
+    gridMat.opacity = 0.02;
     grid.position.y = 0.01;
     this.scene.add(grid);
+  }
+
+  private applyZoneGroundTexture(zone: ZoneDef) {
+    const mat = this.groundMesh.material as THREE.MeshStandardMaterial;
+    const cached = this.groundTextures.get(zone.id);
+    if (cached) {
+      mat.map = cached;
+      mat.color.set('#ffffff');
+      mat.needsUpdate = true;
+      return;
+    }
+
+    // Fallback imediato enquanto a textura carrega ou caso não exista.
+    mat.map = null;
+    mat.color.set(zone.groundColor);
+    mat.needsUpdate = true;
+
+    const tex = this.textureLoader.load(
+      `/assets/textures/ground_${zone.id}.jpg`,
+      (loaded) => {
+        loaded.wrapS = THREE.RepeatWrapping;
+        loaded.wrapT = THREE.RepeatWrapping;
+        loaded.repeat.set(14, 14);
+        loaded.colorSpace = THREE.SRGBColorSpace;
+        loaded.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+        this.groundTextures.set(zone.id, loaded);
+        if (this.currentZoneId === zone.id) {
+          mat.map = loaded;
+          mat.color.set('#ffffff');
+          mat.needsUpdate = true;
+        }
+      },
+      undefined,
+      () => {
+        // Mantém a cor sólida de fallback caso a imagem falhe.
+        if (this.currentZoneId === zone.id) {
+          mat.map = null;
+          mat.color.set(zone.groundColor);
+          mat.needsUpdate = true;
+        }
+      },
+    );
+    void tex;
   }
 
   /** Liberta geometrias/materiais de uma subárvore, cada recurso uma vez. */
@@ -370,7 +415,7 @@ export class IsoWorldRenderer {
       this.currentZoneId = snap.zone.id;
       this.scene.background = new THREE.Color(snap.zone.fogColor);
       this.scene.fog = new THREE.FogExp2(snap.zone.fogColor, 0.017);
-      (this.groundMesh.material as THREE.MeshStandardMaterial).color.set(snap.zone.groundColor);
+      this.applyZoneGroundTexture(snap.zone);
       this.ambientLight.color.set(snap.zone.ambientColor);
       this.dirLight.color.set(snap.zone.lightColor);
       this.rebuildEnvironmentProps(snap.zone);
@@ -536,6 +581,8 @@ export class IsoWorldRenderer {
   public dispose() {
     window.removeEventListener('resize', this.handleResize);
     this.disposeObject3D(this.scene);
+    this.groundTextures.forEach((tex) => tex.dispose());
+    this.groundTextures.clear();
     this.entityMeshes.clear();
     this.resourceMeshes.clear();
     this.vfxMeshes.clear();
